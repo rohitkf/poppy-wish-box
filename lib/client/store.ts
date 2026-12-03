@@ -620,6 +620,7 @@ export function useActions(me: string | null) {
           package_expires_on: null,
           frozen_on: null,
           defrosted_on: null,
+          barcode: null,
           added_by: me,
           updated_by: me,
           created_at: now,

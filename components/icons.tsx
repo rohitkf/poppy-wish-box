@@ -220,6 +220,18 @@ export const Icon = {
       <circle cx="12" cy="13" r="3.5" />
     </Svg>
   ),
+  Barcode: (p: P) => (
+    <Svg {...p}>
+      <path d="M3 7V5a1 1 0 0 1 1-1h2M18 4h2a1 1 0 0 1 1 1v2M21 17v2a1 1 0 0 1-1 1h-2M6 20H4a1 1 0 0 1-1-1v-2" />
+      <path d="M7 8v8M10 8v8M13 8v8M15.5 8v8M17.5 8v8" />
+    </Svg>
+  ),
+  Torch: (p: P) => (
+    <Svg {...p}>
+      <path d="M7 3h10v4l-3 4v10h-4V11L7 7z" />
+      <path d="M7 7h10M12 14v2" />
+    </Svg>
+  ),
   External: (p: P) => (
     <Svg strokeWidth={2} {...p}>
       <path d="M7 17L17 7M9 7h8v8" />

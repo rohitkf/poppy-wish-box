@@ -129,6 +129,26 @@ alter table pantry_items add column if not exists package_expires_on date;
 alter table pantry_items add column if not exists frozen_on date;
 alter table pantry_items add column if not exists defrosted_on date;
 
+-- Barcode scanning: the code a pantry item was scanned from (EAN-8, UPC-A, EAN-13 or GTIN-14).
+alter table pantry_items add column if not exists barcode text check (barcode ~ '^[0-9]{8,14}$');
+
+-- What a barcode is, so a second scan is instant and works offline from Open Food Facts.
+-- source 'off' is a copy of Open Food Facts' answer; 'mine' is what you saved it as here
+-- (your name, unit, category and place win over Open Food Facts from then on).
+-- Never broadcast: no notify trigger.
+create table if not exists products (
+  space_id uuid not null references spaces (id) on delete cascade,
+  barcode text not null check (barcode ~ '^[0-9]{8,14}$'),
+  name text not null check (char_length(name) between 1 and 120),
+  category text check (char_length(category) <= 40),
+  quantity numeric(10, 2) check (quantity >= 0),
+  unit text check (char_length(unit) <= 20),
+  location text check (char_length(location) <= 40),
+  source text not null default 'off' check (source in ('off', 'mine')),
+  updated_at timestamptz not null default now(),
+  primary key (space_id, barcode)
+);
+
 -- Phones that asked for expiry reminders (Web Push). Never broadcast: no notify trigger.
 create table if not exists push_subscriptions (
   endpoint text primary key check (char_length(endpoint) <= 1000),
