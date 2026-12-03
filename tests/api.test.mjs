@@ -268,6 +268,53 @@ test("pantry items can be added, changed, used up and removed", async () => {
   assert.ok(!gone.pantry.some((p) => p.id === id));
 });
 
+test("scanned barcodes: looked up behind the cookie, and remembered the way you saved them", async () => {
+  // In-store codes (prefix 2): valid check digits, but never in Open Food Facts.
+  const BEANS = "2900000000018";
+  const SOUP = "2900000000025";
+  assert.equal((await request(`/api/products/${BEANS}`)).status, 401);
+  const cookie = await unlock();
+  assert.equal((await request("/api/products/12345", { cookie })).status, 400, "too short");
+  assert.equal((await request("/api/products/2900000000019", { cookie })).status, 400, "wrong check digit");
+
+  // Not saved here yet: asks Open Food Facts, whose answer this test can't know in advance.
+  const first = await request(`/api/products/${SOUP}`, { cookie });
+  assert.ok([200, 404, 503].includes(first.status), `found, unknown or offline, got ${first.status}`);
+  const firstBody = await first.json();
+  assert.equal(firstBody.found, first.status === 200);
+  if (firstBody.found) assert.equal(firstBody.product.source, "off");
+
+  const badCode = await request("/api/mutate", { method: "POST", cookie, body: { op: "pantry.create", item: { id: randomUUID(), name: "X", barcode: "123" } } });
+  assert.equal(badCode.status, 400);
+
+  // A weight is the pack size, so it's remembered; how many you bought isn't.
+  const id = randomUUID();
+  const created = await mutate(cookie, {
+    op: "pantry.create",
+    item: { id, name: "Our beans", location: "Pantry", category: "Tins & jars", quantity: 415, unit: "g", barcode: BEANS },
+    actor: "CI",
+  });
+  assert.equal(created.barcode, BEANS);
+  let res = await request(`/api/products/${BEANS}`, { cookie });
+  assert.equal(res.status, 200);
+  let { product } = await res.json();
+  assert.deepEqual(product, { barcode: BEANS, name: "Our beans", category: "Tins & jars", quantity: 415, unit: "g", location: "Pantry", source: "mine" });
+
+  await mutate(cookie, { op: "pantry.create", item: { id: randomUUID(), name: "Our beans", location: "Pantry", quantity: 3, unit: "tins", barcode: BEANS }, actor: "CI" });
+  ({ product } = await (await request(`/api/products/${BEANS}`, { cookie })).json());
+  assert.equal(product.quantity, null);
+  assert.equal(product.unit, "tins");
+
+  // Renaming the item renames the product; using some up doesn't change it.
+  await mutate(cookie, { op: "pantry.update", id, patch: { name: "Baked beans", category: "Tins & jars" }, actor: "CI" });
+  await mutate(cookie, { op: "pantry.update", id, patch: { quantity: 200 }, actor: "CI" });
+  ({ product } = await (await request(`/api/products/${BEANS}`, { cookie })).json());
+  assert.equal(product.name, "Baked beans");
+
+  const data = await (await request("/api/data", { cookie })).json();
+  assert.equal(data.pantry.find((p) => p.id === id).barcode, BEANS);
+});
+
 test("expiry reminders: subscribing needs the cookie and a real push service, and the daily run is safe", async () => {
   assert.equal((await request("/api/push")).status, 401);
   const cookie = await unlock();

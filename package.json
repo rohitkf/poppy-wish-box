@@ -6,7 +6,9 @@
     "node": "24.x"
   },
   "scripts": {
+    "predev": "node scripts/copy-zxing.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-zxing.mjs",
     "build": "next build && node scripts/setup.mjs --on-build",
     "start": "next start",
     "lint": "eslint .",
@@ -25,6 +27,7 @@
     "@tanstack/react-query-persist-client": "^5.104.0",
     "@vercel/blob": "^2.8.0",
     "@vercel/functions": "^3.9.9",
+    "barcode-detector": "3.2.4",
     "clsx": "^2.1.1",
     "framer-motion": "^13.4.6",
     "jose": "^6.2.13",

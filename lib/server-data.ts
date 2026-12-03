@@ -3,6 +3,7 @@ import { del } from "@vercel/blob";
 import { db } from "@/lib/db";
 import { EVENT_KINDS, isDate, KEEP_DAYS_AFTER } from "@/lib/calendar";
 import { todayIn } from "@/lib/push";
+import { isBarcode } from "@/lib/barcode";
 import type { CustomValue, Mutation, SpaceData } from "@/lib/types";
 
 export class HttpError extends Error {
@@ -150,7 +151,31 @@ function pantryCols(p: Record<string, unknown>): Cols {
   if ("package_expires_on" in p) c.package_expires_on = day(p.package_expires_on, "date on the pack");
   if ("frozen_on" in p) c.frozen_on = day(p.frozen_on, "frozen date");
   if ("defrosted_on" in p) c.defrosted_on = day(p.defrosted_on, "defrosted date");
+  if ("barcode" in p) {
+    const b = p.barcode;
+    c.barcode = b === null || b === undefined || b === "" ? null : typeof b === "string" && isBarcode(b) ? b : bad("Invalid barcode");
+  }
   return c;
+}
+
+const MEASURE_UNITS = ["g", "kg", "ml", "l"];
+
+/**
+ * Remembers how a scanned product was saved here, so the next scan of it fills in your own name,
+ * category, unit and place. A count ("3 tins") is how many you bought, not what the product is,
+ * so only a weight or volume (the pack size) is kept as its quantity.
+ */
+async function rememberProduct(spaceId: string, row: Record<string, unknown>) {
+  if (!row.barcode) return;
+  const unit = (row.unit as string | null) ?? null;
+  await db().query(
+    `insert into products (space_id, barcode, name, category, quantity, unit, location, source)
+     values ($1, $2, $3, $4, $5, $6, $7, 'mine')
+     on conflict (space_id, barcode) do update set
+       name = excluded.name, category = excluded.category, quantity = excluded.quantity,
+       unit = excluded.unit, location = excluded.location, source = 'mine', updated_at = now()`,
+    [spaceId, row.barcode, row.name, row.category ?? null, unit && MEASURE_UNITS.includes(unit) ? row.quantity : null, unit, row.location ?? null],
+  );
 }
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -485,6 +510,7 @@ export async function applyMutation(spaceId: string, m: Mutation): Promise<unkno
          on conflict (id) do nothing returning *`,
         values,
       );
+      if (rows[0]) await rememberProduct(spaceId, rows[0]);
       return rows[0] ?? null;
     }
     case "pantry.update": {
@@ -498,7 +524,16 @@ export async function applyMutation(spaceId: string, m: Mutation): Promise<unkno
         `update pantry_items set ${set.join(", ")} where id = $${params.length - 1} and space_id = $${params.length} returning *`,
         params,
       );
-      return rows[0] ?? bad("That item is gone");
+      const row = rows[0] ?? bad("That item is gone");
+      // A renamed or recategorised product is remembered that way. Quantity and place change as
+      // the food is used, frozen and moved, so those stay as they were when it was added.
+      if (row.barcode && ("name" in cols || "category" in cols || "unit" in cols)) {
+        await pool.query(
+          "update products set name = $3, category = $4, unit = $5, source = 'mine', updated_at = now() where space_id = $1 and barcode = $2",
+          [spaceId, row.barcode, row.name, row.category, row.unit],
+        );
+      }
+      return row;
     }
     case "pantry.delete": {
       await pool.query("delete from pantry_items where id = $1 and space_id = $2", [uuid(m.id), spaceId]);

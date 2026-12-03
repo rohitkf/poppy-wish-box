@@ -8,6 +8,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { cleanNumber, DatePicker, Select } from "@/components/ui/fields";
 import { useSpace } from "@/components/app/SpaceProvider";
 import { AppTabs } from "@/components/app/AppTabs";
+import { BarcodeScanner } from "@/components/app/BarcodeScanner";
 import { useNow } from "@/lib/client/clock";
 import { useNav } from "@/lib/client/nav";
 import {
@@ -32,7 +33,7 @@ import {
 } from "@/lib/client/pantry";
 import { cn } from "@/lib/client/util";
 import { formatDate } from "@/lib/calendar";
-import type { PantryItem } from "@/lib/types";
+import type { PantryItem, ProductInfo } from "@/lib/types";
 
 const DEFAULT_LOCATIONS = ["Fridge", "Freezer", "Pantry"];
 
@@ -174,7 +175,7 @@ export function Pantry() {
   const { go } = useNav();
   const { items, locations, warnDays, today, counts } = usePantry();
   const [filter, setFilter] = useState<string>("all");
-  const [editing, setEditing] = useState<PantryItem | "new" | null>(null);
+  const [editing, setEditing] = useState<PantryItem | "new" | "scan" | null>(null);
 
   const shown = useMemo(() => {
     const byFilter = items.filter((i) => {
@@ -209,13 +210,22 @@ export function Pantry() {
       <div className="flex flex-col gap-4 px-5 pt-3 lg:px-0 lg:pt-10">
         <div className="flex items-center justify-between gap-3">
           <h1 className="font-display text-[36px] font-semibold tracking-[-0.5px] lg:text-[38px]">Pantry</h1>
-          <button
-            type="button"
-            onClick={() => setEditing("new")}
-            className="hidden h-10 items-center gap-1.5 rounded-[10px] bg-clay px-4 text-[14px] font-semibold text-on-clay lg:flex"
-          >
-            <Icon.Plus size={18} /> Add food
-          </button>
+          <div className="hidden items-center gap-2 lg:flex">
+            <button
+              type="button"
+              onClick={() => setEditing("scan")}
+              className="flex h-10 items-center gap-1.5 rounded-[10px] border border-line-2 px-3.5 text-[14px] font-semibold hover:bg-sunken"
+            >
+              <Icon.Barcode size={18} /> Scan
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditing("new")}
+              className="flex h-10 items-center gap-1.5 rounded-[10px] bg-clay px-4 text-[14px] font-semibold text-on-clay"
+            >
+              <Icon.Plus size={18} /> Add food
+            </button>
+          </div>
         </div>
         <PantryAlert onOpen={counts.expired || counts.soon ? () => setFilter("attention") : undefined} />
       </div>
@@ -242,9 +252,14 @@ export function Pantry() {
           <p className="max-w-[300px] text-[15px] text-ink-2">
             Add what&apos;s in the fridge, freezer and cupboards with its expiry date. Things close to their date show up here first, in amber, then red.
           </p>
-          <button type="button" onClick={() => setEditing("new")} className="text-[14px] font-semibold text-clay-ink">
-            Add the first item
-          </button>
+          <div className="flex items-center gap-4">
+            <button type="button" onClick={() => setEditing("new")} className="text-[14px] font-semibold text-clay-ink">
+              Add the first item
+            </button>
+            <button type="button" onClick={() => setEditing("scan")} className="flex items-center gap-1.5 text-[14px] font-semibold text-clay-ink">
+              <Icon.Barcode size={16} /> Scan a barcode
+            </button>
+          </div>
         </div>
       ) : shown.length === 0 ? (
         <p className="px-5 py-10 text-center text-[15px] text-ink-3">Nothing here.</p>
@@ -272,17 +287,28 @@ export function Pantry() {
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={() => setEditing("new")}
-        className="bar fixed right-5 bottom-7 left-5 z-30 mx-auto flex h-[56px] max-w-[560px] items-center justify-center gap-2 rounded-[18px] bg-clay text-[16px] font-semibold text-on-clay shadow-float safe-bottom lg:hidden"
-      >
-        <Icon.Plus size={20} /> Add food
-      </button>
+      <div className="bar fixed right-5 bottom-7 left-5 z-30 mx-auto flex max-w-[560px] gap-2 lg:hidden">
+        <button
+          type="button"
+          onClick={() => setEditing("new")}
+          className="flex h-[56px] flex-1 items-center justify-center gap-2 rounded-[18px] bg-clay text-[16px] font-semibold text-on-clay shadow-float safe-bottom"
+        >
+          <Icon.Plus size={20} /> Add food
+        </button>
+        <button
+          type="button"
+          onClick={() => setEditing("scan")}
+          aria-label="Scan a barcode"
+          className="flex h-[56px] w-[56px] shrink-0 items-center justify-center rounded-[18px] bg-surface text-ink shadow-float ring-1 ring-line-2 safe-bottom"
+        >
+          <Icon.Barcode size={24} />
+        </button>
+      </div>
 
       <PantryEditor
-        key={editing === "new" ? "new" : (editing?.id ?? "none")}
-        item={editing === "new" ? undefined : (editing ?? undefined)}
+        key={typeof editing === "string" ? editing : (editing?.id ?? "none")}
+        item={typeof editing === "string" ? undefined : (editing ?? undefined)}
+        scanFirst={editing === "scan"}
         open={editing !== null}
         defaultLocation={filter !== "all" && filter !== "attention" ? filter : undefined}
         onOpenChange={(v) => !v && setEditing(null)}
@@ -291,16 +317,21 @@ export function Pantry() {
   );
 }
 
+type Lookup = { state: "idle" } | { state: "loading" } | { state: "found"; source: ProductInfo["source"] } | { state: "unknown" } | { state: "offline" };
+
 function PantryEditor({
   item,
   open,
   onOpenChange,
   defaultLocation,
+  scanFirst,
 }: {
   item?: PantryItem;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   defaultLocation?: string;
+  /** Open the camera straight away (the barcode button). */
+  scanFirst?: boolean;
 }) {
   const { actions } = useSpace();
   const { locations, today } = usePantry();
@@ -321,13 +352,13 @@ function PantryEditor({
   const thawPlace = locations.find((l) => !isFreezer(l)) ?? "Fridge";
 
   /** Into the freezer: keep the pack date, note today, and suggest a "use frozen by" date. */
-  const freeze = (place = freezerPlace) => {
+  const freeze = (place = freezerPlace, cat = category) => {
     setLocation(place);
     const on = frozen && !defrosted ? frozen : today;
     setFrozen(on);
     setDefrosted("");
     setPack(pack || expires);
-    setExpires(addMonths(on, freezerMonths(category)));
+    setExpires(addMonths(on, freezerMonths(cat)));
   };
   /** Out to defrost: eat within a day (NHS / Food Standards Agency advice). */
   const defrost = (place = thawPlace) => {
@@ -335,13 +366,60 @@ function PantryEditor({
     setDefrosted(today);
     setExpires(addDays(today, 1));
   };
-  const pickLocation = (l: string) => {
-    if (isFreezer(l) && !inFreezer) freeze(l);
+  const pickLocation = (l: string, cat = category) => {
+    if (isFreezer(l) && !inFreezer) freeze(l, cat);
     else if (!isFreezer(l) && inFreezer && frozen) defrost(l);
     else setLocation(l);
   };
   const nameRef = useRef<HTMLInputElement>(null);
   const allLocations = [...new Set([...locations, ...(item ? [item.location] : [])])];
+
+  // Barcode scanning (new items only): look the code up, then fill in what's known. The date
+  // stays yours to enter: a barcode doesn't carry it.
+  const [scanning, setScanning] = useState(!!scanFirst && !item);
+  const [barcode, setBarcode] = useState("");
+  const [lookup, setLookup] = useState<Lookup>({ state: "idle" });
+  const lookupRun = useRef(0);
+
+  /** Where a product probably lives, from its category: your own places' names decide. */
+  const guessLocation = (cat: string | null) => {
+    const find = (re: RegExp) => locations.find((l) => re.test(l));
+    if (cat === "Frozen") return find(/freez/i);
+    if (cat === "Dairy" || cat === "Meat & fish") return find(/fridge/i);
+    if (cat) return find(/pantry|cupboard|larder|shelf/i);
+    return undefined;
+  };
+
+  const applyProduct = (p: ProductInfo) => {
+    setName(p.name);
+    if (p.category) setCategory(p.category);
+    if (p.unit) setUnit(p.unit);
+    setQuantity(p.quantity !== null ? String(p.quantity) : "");
+    // Where you kept it last time wins; else a guess, unless you came from a place's own list.
+    const place = (p.location && allLocations.includes(p.location) ? p.location : undefined) ?? (defaultLocation ? undefined : guessLocation(p.category));
+    if (place && place !== location) pickLocation(place, p.category ?? category);
+  };
+
+  const onScanned = async (code: string) => {
+    setScanning(false);
+    setBarcode(code);
+    setLookup({ state: "loading" });
+    const run = ++lookupRun.current;
+    let next: Lookup = { state: "offline" };
+    try {
+      const res = await fetch(`/api/products/${code}`, { credentials: "same-origin", cache: "no-store" });
+      const body = (await res.json().catch(() => ({}))) as { found?: boolean; product?: ProductInfo };
+      if (run !== lookupRun.current) return;
+      if (res.ok && body.found && body.product) {
+        applyProduct(body.product);
+        next = { state: "found", source: body.product.source };
+      } else if (res.status === 404) next = { state: "unknown" };
+    } catch {
+      if (run !== lookupRun.current) return;
+    }
+    setLookup(next);
+    if (next.state !== "found") setTimeout(() => nameRef.current?.focus(), 50);
+  };
 
   const values = () => ({
     name: name.trim(),
@@ -354,6 +432,7 @@ function PantryEditor({
     package_expires_on: pack || (!frozen && !defrosted ? expires || null : null),
     frozen_on: frozen || null,
     defrosted_on: defrosted || null,
+    ...(!item && { barcode: barcode || null }),
   });
 
   const save = (again: boolean) => {
@@ -362,6 +441,7 @@ function PantryEditor({
     if (item) actions.updatePantry(item.id, v);
     else actions.addPantry(v);
     if (again) {
+      const scanNext = !!barcode;
       setName("");
       setQuantity("");
       setUnit("");
@@ -370,7 +450,11 @@ function PantryEditor({
       setFrozen("");
       setDefrosted("");
       setOpened("");
-      nameRef.current?.focus();
+      setBarcode("");
+      setLookup({ state: "idle" });
+      lookupRun.current++;
+      if (scanNext) setScanning(true);
+      else nameRef.current?.focus();
     } else onOpenChange(false);
   };
 
@@ -407,7 +491,7 @@ function PantryEditor({
                 onClick={() => save(true)}
                 className="h-[50px] flex-1 rounded-[14px] border border-line-2 text-[15px] font-medium disabled:opacity-50"
               >
-                Add & another
+                {barcode ? "Add & scan next" : "Add & another"}
               </button>
             ) : null}
           </div>
@@ -433,6 +517,8 @@ function PantryEditor({
         }}
         className="flex flex-col gap-4 pt-2"
       >
+        {!item ? <ScanStatus barcode={barcode} lookup={lookup} onScan={() => setScanning(true)} /> : null}
+
         <label className="flex flex-col gap-1.5">
           <span className={label}>What is it?</span>
           <input
@@ -441,7 +527,7 @@ function PantryEditor({
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g. Greek yoghurt"
             maxLength={120}
-            autoFocus={!item}
+            autoFocus={!item && !scanFirst}
             enterKeyHint="done"
             className={field}
           />
@@ -661,6 +747,47 @@ function PantryEditor({
           Save
         </button>
       </form>
+      {!item ? <BarcodeScanner open={scanning} onOpenChange={setScanning} onCode={onScanned} /> : null}
     </Sheet>
+  );
+}
+
+/** The scan button at the top of a new item, and what the last scan found. */
+function ScanStatus({ barcode, lookup, onScan }: { barcode: string; lookup: Lookup; onScan: () => void }) {
+  if (!barcode) {
+    return (
+      <button
+        type="button"
+        onClick={onScan}
+        className="flex h-12 items-center justify-center gap-2 rounded-xl border border-dashed border-dash text-[15px] font-semibold text-ink-2 hover:bg-sunken"
+      >
+        <Icon.Barcode size={20} /> Scan the barcode to fill this in
+      </button>
+    );
+  }
+  const text =
+    lookup.state === "loading"
+      ? "Looking it up…"
+      : lookup.state === "found"
+        ? lookup.source === "mine"
+          ? "Filled in the way you saved it last time. Add the date from the pack."
+          : "Found on Open Food Facts. Check the details, then add the date from the pack."
+        : lookup.state === "unknown"
+          ? "Not known yet. Type its name below; next time this barcode fills it in."
+          : lookup.state === "offline"
+            ? "Couldn't look it up just now. Type its name; the barcode is saved with it."
+            : "";
+  const tone = lookup.state === "found" ? "border-teal/30 bg-teal-soft" : lookup.state === "loading" ? "border-line-2 bg-sunken" : "border-warn-line bg-warn-soft";
+  return (
+    <div className={cn("flex items-center gap-3 rounded-2xl border px-3.5 py-3", tone)} role="status" aria-live="polite">
+      <Icon.Barcode size={20} className="shrink-0 text-ink-2" />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="text-[14px] font-medium text-ink">{text}</span>
+        <span className="text-[12px] text-ink-3 tabular-nums">{barcode}</span>
+      </div>
+      <button type="button" onClick={onScan} className="h-9 shrink-0 rounded-full bg-surface px-3.5 text-[13px] font-semibold text-ink shadow-sm">
+        Scan again
+      </button>
+    </div>
   );
 }

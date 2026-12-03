@@ -31,6 +31,8 @@ export interface PantryItem {
   /** When it went into the freezer, and when it came out to defrost. */
   frozen_on: string | null;
   defrosted_on: string | null;
+  /** The barcode it was scanned from (absent on items saved before scanning existed). */
+  barcode?: string | null;
   added_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -48,8 +50,22 @@ export const PANTRY_FIELDS = [
   "package_expires_on",
   "frozen_on",
   "defrosted_on",
+  "barcode",
 ] as const;
 export type PantryPatch = Partial<Pick<PantryItem, (typeof PANTRY_FIELDS)[number]>>;
+
+/** What a scanned barcode is: from /api/products/[barcode]. */
+export interface ProductInfo {
+  barcode: string;
+  name: string;
+  category: string | null;
+  quantity: number | null;
+  unit: string | null;
+  /** Where you kept it last time (only for products you've saved before). */
+  location: string | null;
+  /** "mine": how you saved it before; "off": Open Food Facts. */
+  source: "mine" | "off";
+}
 
 export type Repeat = "none" | "weekly" | "monthly" | "yearly";
 

@@ -21,6 +21,11 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // The barcode decoder, in a folder named after its version (scripts/copy-zxing.mjs).
+        source: "/zxing/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
         source: "/sw.js",
         headers: [
           { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
